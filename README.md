@@ -67,14 +67,28 @@ drone failing or running low on battery (and who takes over its area), the searc
 drones back at base. `--video-size 1080 1350` suits a phone feed; `--video-speed` changes the pace.
 A one-minute video takes about 20 minutes to make.
 
-## Trained detector (YOLO)
-The colour detector was tuned on this simulated scenery and won't transfer to real photos. To train a
-YOLO model instead:
-1. `.venv/bin/python make_dataset.py` renders about 2,400 drone photos with exact person boxes
-   (validation photos come from different landscapes) into `results/yolo_dataset.zip`.
-2. Open `notebooks/train_yolo.ipynb` on Colab with a GPU, upload the zip, run all cells, and put the
-   downloaded `person.onnx` in `models/`.
-3. `.venv/bin/python run_search.py --detector yolo`
+## Trained detector (YOLO), on real drone photos
+The colour detector was tuned on this simulated scenery and won't work on real photos. The YOLO
+detector is trained on [HERIDAL](https://doi.org/10.5281/zenodo.5662351): 1,546 real drone photos
+of people in wilderness (4000 × 3000 px, every person boxed), plus the simulator's photos, so one model
+works on both. People in HERIDAL are only 27–190 px across, so photos are cut into overlapping
+1024 px tiles for training and for detection, rather than shrunk.
+
+1. Optional: `.venv/bin/python make_dataset.py` renders about 2,400 simulated drone photos with exact
+   person boxes into `results/yolo_dataset.zip`.
+2. Open `notebooks/train_yolo.ipynb` in Colab with a T4 GPU and run all cells. It downloads HERIDAL
+   (8.3 GB), tiles it, trains YOLO11s (about 2–3 hours), scores it, and downloads `person.onnx`.
+   Put that in `models/`.
+3. Score it on HERIDAL's 101 test photos, which it never saw in training:
+   ```bash
+   .venv/bin/python -m training.heridal fetch-test     # once; only the test photos (~0.5 GB)
+   .venv/bin/python evaluate_detector.py               # AP50, people found, false alarms per photo
+   ```
+4. Use it in the simulation: `.venv/bin/python run_search.py --detector yolo`
+
+HERIDAL is CC BY 3.0: Božić-Štulić, D., Marušić, Ž., & Gotovac, S. (2019). Deep Learning Approach in
+Aerial Imagery for Supporting Land Search and Rescue Missions. *International Journal of Computer
+Vision*, 127, 1256–1278. Pascal VOC copy on Zenodo by P. Pyrrö (doi:10.5281/zenodo.5662351).
 
 ## Results
 21 headless missions on landscapes the detector wasn't tuned on, mostly in 4 m/s wind (one calm, one at 6 m/s); five of them with a
@@ -94,18 +108,20 @@ drone failure, a low battery or both, and 2 to 8 drones:
   - `priority.py`: likelihood map and priority sweep order
   - `battery.py`: battery model and return-home reserve
   - `vision.py`: camera geometry, colour detector, merging of sightings
-  - `yolo.py`: ONNX YOLO detector
+  - `yolo.py`: ONNX YOLO detector, with tiling for large photos
 - `sim/`: the simulated world
   - `scene.py`: terrain, trees, cabins, people, drone models, camera rendering
   - `mission.py`: wind, mission loop, failures, handoffs, return home
   - `video.py`: video recording
 - `run_search.py`: command line, report and pictures
-- `make_dataset.py`, `notebooks/train_yolo.ipynb`: YOLO training data and training
+- `make_dataset.py`: simulated training photos
+- `training/`: HERIDAL download and tiling (`heridal.py`), detector scores (`metrics.py`)
+- `notebooks/train_yolo.ipynb`: training on Colab; `evaluate_detector.py`: scoring on real photos
 
 ## Roadmap
 1. ~~Static strip split and lawnmower sweep~~
 2. ~~Drone failure: survivors share the failed drone's remaining area~~
 3. ~~Wind, batteries and return-home~~; likely-areas-first tried (no gain on these maps); next: no-fly zones and uneven areas
-4. ~~Camera images instead of a distance check~~; next: train the YOLO detector, then test on real aerial photos
+4. ~~Camera images instead of a distance check~~; ~~YOLO training pipeline on real aerial photos (HERIDAL)~~; next: train it and publish the score
 5. Plain-language mission commands through an LLM ("search the north field first")
 6. PX4 + ROS 2 + Gazebo (Docker), then real hardware (Crazyflies)

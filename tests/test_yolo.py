@@ -39,3 +39,13 @@ def test_decodes_boxes_back_to_photo_pixels(tmp_path):
     assert (d.col, d.row) == pytest.approx((100, 50), abs=0.6)
     assert d.box == (95, 40, 105, 60)
     assert d.score == pytest.approx(0.9)
+
+
+def test_large_photos_are_tiled_and_boxes_moved_to_photo_pixels(tmp_path):
+    # The fake model sees one person at (100, 100) in every 256 px tile.
+    preds = np.array([[100], [100], [20], [20], [0.9]])
+    fake_model(tmp_path / "m.onnx", preds)
+    det = YoloDetector(str(tmp_path / "m.onnx"), confidence=0.35, overlap=64)
+    found = det(np.zeros((400, 600, 3), np.uint8))  # tiles start at x 0, 192, 344 and y 0, 144
+    got = sorted((round(d.col), round(d.row)) for d in found)
+    assert got == sorted((x + 100, y + 100) for x in (0, 192, 344) for y in (0, 144))
